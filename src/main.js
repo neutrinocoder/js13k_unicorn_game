@@ -8,7 +8,7 @@ import { hostInit, hostLoaded, hostPlaying, adBreak, inAdBreak } from './host.js
 import { initTouch, updateTouch } from './touch.js';
 import { makePlayer, updatePlayer, updateBubbles } from './player.js';
 import { makeEnemy, updateEnemy } from './enemies.js';
-import { spawnBoss, updateBoss } from './bosses.js';
+import { spawnBoss, updateBoss, updateGates } from './bosses.js';
 import { updateProjs, updatePickups, dropGems, dropWeapon, updateAfflictions } from './combat.js';
 import { fixArsenal, rollWeapon } from './weapons.js';
 import { updateFx, part, burst, ring, floater, shake } from './fx.js';
@@ -604,6 +604,7 @@ function update(dt) {
       if (Math.abs(ptx - site.tx) <= site.w / 2 - 3 && Math.abs(pty - site.ty) <= site.h / 2) { spawnBoss(site); break; }
     }
   }
+  updateGates();
 
   G.near = p.dead ? null : findNear();
   if (G.near && tapped('KeyE', 'Enter')) interact(G.near);

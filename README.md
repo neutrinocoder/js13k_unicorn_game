@@ -40,7 +40,7 @@ python stamp.py
 
 It gives every module an address that changes when the file does, so a browser never mixes old and new files.
 
-The developer console (the backtick key) has cheats for testing: `help` lists them. It only exists when the game is served from your own computer (`localhost`), so the public website and the Poki build have no cheats.
+The developer console (the backtick key) has cheats for testing: `help` lists them. It is always there when the game is served from your own computer (`localhost`). On the public website it is hidden until you open the game once with `?dev` at the end of the address (for example `https://aaditmuk.com/js13k_unicorn_game/?dev`); that browser then remembers it, and `?dev=off` hides it again. The Poki build has no cheats.
 
 ## The Poki build
 

@@ -13,10 +13,22 @@ const $ = id => document.getElementById(id);
 const history = [];
 let hIndex = 0;
 
-// On only when the game is served from this computer (localhost, or opened as a file), so the copy
-// on the public website has no cheats. False in release builds too, where this file is replaced by
-// an empty stand-in.
-export const DEV_TOOLS = ['localhost', '127.0.0.1', '[::1]', ''].includes(location.hostname);
+// Always on when the game is served from this computer (localhost, or opened as a file). On the
+// public website it stays hidden until it is unlocked once by opening the game with ?dev at the end
+// of the address; this browser then remembers it, and ?dev=off locks it again. False in release
+// builds, where this file is replaced by an empty stand-in.
+const LOCAL = ['localhost', '127.0.0.1', '[::1]', ''].includes(location.hostname);
+function unlocked() {
+  try {
+    const q = new URLSearchParams(location.search).get('dev');
+    if (q === 'off' || q === '0') localStorage.removeItem('angel_ascent_dev');
+    else if (q !== null) localStorage.setItem('angel_ascent_dev', '1');
+    return localStorage.getItem('angel_ascent_dev') === '1';
+  } catch (e) {
+    return false;
+  }
+}
+export const DEV_TOOLS = LOCAL || unlocked();
 export const dev = () => (G.save && G.save.dev) || {};
 export const devOpen = () => DEV_TOOLS && !$('devcon').classList.contains('hidden');
 

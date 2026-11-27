@@ -1,7 +1,7 @@
 // Boss fights: Cerberus, Semiramis, Farinata, Ephialtes and Hades in the underworld, then the gods of
 // Olympus (Ares, Apollo, Athena, Poseidon) and Zeus himself.
 import { G } from './state.js';
-import { T, BIOMES, BIOME_LIST, SITES, levelAt } from './world.js';
+import { T, BIOMES, BIOME_LIST, SITES, levelAt, arenaGates, setGates } from './world.js';
 import { moveBody } from './physics.js';
 import { rand, pick, clamp, shade, overlap, RAINBOW } from './util.js';
 import { burst, part, ring, shake, floater } from './fx.js';
@@ -704,6 +704,70 @@ export function bossDefeated(b) {
   for (const e of G.enemies) if (e.summoned) e.dead = true;
   G.effects.length = 0;
   setTimeout(() => { if (G.boss === b) G.boss = null; onBossDefeated(b); }, 1300);
+}
+
+// ---------- Arena gates ----------
+// While a boss lives, iron gates drop across the doorways of its arena, so there is no running
+// away; they lift again the moment it falls, or when the fight ends some other way (death, a
+// warp, a load). Checked every frame, so every way a fight can end opens them.
+export function updateGates() {
+  const B = G.boss, site = B && !B.dead ? B.site : null, cur = G.gates;
+  if ((cur && cur.site) === site) return;
+  if (cur) {
+    setGates(cur.list, false);
+    if (cur.list.length && G.player && !G.player.dead) sfx('ui');
+  }
+  G.gates = null;
+  if (!site) return;
+  const list = arenaGates(site);
+  if (!list.length) return;
+  setGates(list, true);
+  G.gates = { site, list, t: G.t };
+  shake(8);
+  sfx('boom', 0.5);
+  for (const side of [-1, 1]) {
+    const col = list.filter(g => g.side === side);
+    if (!col.length) continue;
+    const x = (col[0].tx + 0.5) * T, y = (col[col.length - 1].ty + 1) * T;
+    burst(x, y, 14, ['#8a8396', '#c9c2d6', '#4a4452'], 220, { shape: 'sq', g: 400 });
+  }
+}
+
+export function drawGates(ctx) {
+  const g = G.gates;
+  if (!g) return;
+  const drop = clamp((G.t - g.t) / 0.35, 0, 1), ease = 1 - (1 - drop) * (1 - drop);
+  for (const side of [-1, 1]) {
+    const col = g.list.filter(q => q.side === side);
+    if (!col.length) continue;
+    const x0 = col[0].tx * T, top = Math.min(...col.map(q => q.ty)) * T, bot = (Math.max(...col.map(q => q.ty)) + 1) * T;
+    const y1 = top + (bot - top) * ease;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0 - 2, top, T + 4, bot - top);
+    ctx.clip();
+    // dark behind the bars
+    ctx.fillStyle = 'rgba(8,4,12,.7)';
+    ctx.fillRect(x0, top, T, y1 - top);
+    // the bars, crossbars and spikes of a portcullis, dropped down from the top of the doorway
+    const off = y1 - (bot - top);
+    for (let i = 0; i < 4; i++) {
+      const bx = x0 + 2 + i * 8.5;
+      ctx.fillStyle = '#5a5366';
+      ctx.fillRect(bx, top, 6, y1 - top - 7);
+      ctx.fillStyle = '#c9c1d8';
+      ctx.fillRect(bx + 1, top, 2, y1 - top - 7);
+      ctx.fillStyle = '#5a5366';
+      ctx.beginPath(); ctx.moveTo(bx - 0.5, y1 - 7); ctx.lineTo(bx + 6.5, y1 - 7); ctx.lineTo(bx + 3, y1); ctx.fill();
+    }
+    for (let yy = off + 14; yy < y1 - 12; yy += 30) {
+      ctx.fillStyle = '#4a4455';
+      ctx.fillRect(x0, yy, T, 6);
+      ctx.fillStyle = '#d8d0e6';
+      ctx.fillRect(x0, yy, T, 2);
+    }
+    ctx.restore();
+  }
 }
 
 // ---------- Drawing ----------

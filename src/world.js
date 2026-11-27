@@ -6,8 +6,9 @@ import { G } from './state.js';
 import { makeCaves, C_WALL, C_PLAT } from './caves.js';
 
 export const T = 32, CS = 16, CPX = T * CS;
-export const AIR = 0, ROCK = 1, PLAT = 2, HAZ = 3, BRICK = 4, CRYSTAL = 5, ORE = 6, HAZC = 7;
-export const isSolid = t => t === ROCK || t === BRICK || t === CRYSTAL || t === ORE;
+export const AIR = 0, ROCK = 1, PLAT = 2, HAZ = 3, BRICK = 4, CRYSTAL = 5, ORE = 6, HAZC = 7, GATE = 8;
+// GATE: the bars that drop across an arena's doorways while its boss fight is on (drawn live by bosses.js)
+export const isSolid = t => t === ROCK || t === BRICK || t === CRYSTAL || t === ORE || t === GATE;
 
 // The lands are meant to be taken in order, and each has creatures found nowhere else.
 // Below: Gluttony (west), then Lust (east), then Treachery (south), then Heresy (north).
@@ -217,6 +218,34 @@ function arenaTile(s, tx, ty) {
   // a doorway at floor level in each side wall, lower than any boss is tall
   if (s !== HS && s !== ZS) return Math.abs(dx) > s.w / 2 && dy >= hh - 2 && dy <= hh ? AIR : BRICK;
   return BRICK;
+}
+
+// The gates of an arena: the open tiles of the doorway in each side wall, in the column just
+// outside the floor. Hades and Zeus have no doorways, so they have no gates.
+export function arenaGates(s) {
+  if (s === HS || s === ZS) return [];
+  const out = [], hh = s.h / 2;
+  for (const side of [-1, 1]) {
+    const tx = s.tx + side * (Math.floor(s.w / 2) + 1);
+    for (let dy = Math.ceil(hh) - 6; dy <= Math.floor(hh); dy++) {
+      const ty = s.ty + dy, t = tileAt(tx, ty);
+      if (t === AIR || t === GATE) out.push({ tx, ty, side });
+    }
+  }
+  return out;
+}
+
+// Shut or open the gates. Written straight into the chunk, not into the save, so they are never
+// stored: a game loaded later always finds the doorways open.
+export function setGates(list, shut) {
+  for (const g of list) {
+    const cx = Math.floor(g.tx / CS), cy = Math.floor(g.ty / CS), c = getChunk(cx, cy);
+    const idx = (g.ty - cy * CS) * CS + (g.tx - cx * CS), t = c.tiles[idx];
+    if (shut ? t !== AIR : t !== GATE) continue;
+    c.tiles[idx] = shut ? GATE : AIR;
+    c.dirty = true;
+    c.mini = null;
+  }
 }
 
 // A corridor running out from each arena door far enough to break into the maze around it.
@@ -593,7 +622,7 @@ function renderChunk(c) {
   for (let j = 0; j < CS; j++) {
     for (let i = 0; i < CS; i++) {
       const t = c.tiles[j * CS + i];
-      if (t === AIR) continue;
+      if (t === AIR || t === GATE) continue;
       const tx = c.cx * CS + i, ty = c.cy * CS + j, B = BIOMES[BIOME_LIST[c.bio[j * CS + i]]];
       const px = i * T, py = j * T, h = hash2(tx, ty, 3), h2 = hash2(tx, ty, 4);
       if (isSolid(t)) {

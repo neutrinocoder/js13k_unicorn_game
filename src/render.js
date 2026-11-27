@@ -19,7 +19,7 @@ import { drawParts, drawFloaters } from './fx.js';
 import { drawProjs, drawPickups, heartPath, starPath } from './combat.js';
 import { drawAngel, drawBubbles, hornTip } from './player.js';
 import { drawEnemy } from './enemies.js';
-import { drawBoss, drawBossBar } from './bosses.js';
+import { drawBoss, drawBossBar, drawGates } from './bosses.js';
 import { stats, worn, ARMOURS, armourKnown } from './items.js';
 import { arms, slotArm, SLOTS, current, rarityOf, armById, weaponIcon, palOf, hasWeapons } from './weapons.js';
 import { devLabel } from './dev.js';
@@ -82,6 +82,7 @@ export function render(ctx) {
     if (e.type === 'wisp' || e.type === 'seraph' || e.type === 'ophan') lights.push({ x: e.x + e.w / 2, y: e.y + e.h / 2, r: 110, c: e.type === 'seraph' ? (e.variant ? '#5fc8ff' : '#ffb347') : e.accent, a: 0.5 });
     else lights.push({ x: e.x + e.w / 2, y: e.y + e.h / 2, r: 46 + e.w, c: e.accent, a: 0.3 });
   }
+  drawGates(ctx);
   drawBoss(ctx, G.t);
   if (G.boss && !G.boss.dead) lights.push({ x: G.boss.x + G.boss.w / 2, y: G.boss.y + G.boss.h / 2, r: 420, c: G.boss.accent, a: 0.6 });
   const p = G.player;

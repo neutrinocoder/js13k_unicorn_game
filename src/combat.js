@@ -320,6 +320,34 @@ export function explode(x, y, r, dmg, team, dig, o = {}) {
   }
 }
 
+// True when nothing solid lies on the straight line between two points.
+export function clearLine(x0, y0, x1, y1) {
+  const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 14);
+  for (let i = 1; i < n; i++) {
+    const k = i / n;
+    if (isSolid(tileAt(Math.floor((x0 + (x1 - x0) * k) / T), Math.floor((y0 + (y1 - y0) * k) / T)))) return false;
+  }
+  return true;
+}
+
+// What a homing shot flies at. Only a foe it can see: never one behind a wall. While a boss fight
+// is on, the boss comes first whenever it is in sight, so the shots don't wander off after its
+// minions; otherwise the nearest foe in sight.
+function seekTarget(b) {
+  const B = G.boss, skip = e => e.dead || e.hidden || (b.seen && b.seen.includes(e));
+  const cx = e => e.x + e.w / 2, cy = e => e.y + e.h / 2;
+  if (B && !skip(B) && Math.hypot(cx(B) - b.x, cy(B) - b.y) < 1400 && clearLine(b.x, b.y, cx(B), cy(B))) return B;
+  const near = [];
+  for (const e of G.enemies) {
+    if (skip(e)) continue;
+    const d = Math.hypot(cx(e) - b.x, cy(e) - b.y);
+    if (d < 420) near.push([d, e]);
+  }
+  near.sort((a, c) => a[0] - c[0]);
+  for (const [, e] of near) if (clearLine(b.x, b.y, cx(e), cy(e))) return e;
+  return null;
+}
+
 export function updateProjs(dt) {
   const p = G.player;
   for (let i = G.projs.length - 1; i >= 0; i--) {
@@ -327,13 +355,10 @@ export function updateProjs(dt) {
     b.t += dt;
     b.life -= dt;
     if (b.homing) {
-      let best = null, bd = 420;
-      const targets = G.boss && !G.boss.dead && !G.boss.hidden ? [...G.enemies, G.boss] : G.enemies;
-      for (const e of targets) {
-        if (e.dead || (b.seen && b.seen.includes(e))) continue;
-        const d = Math.hypot(e.x + e.w / 2 - b.x, e.y + e.h / 2 - b.y);
-        if (d < bd) { bd = d; best = e; }
-      }
+      // pick a target a few times a second, not every frame: seeing through the rock costs a little
+      b.seekT = (b.seekT || 0) - dt;
+      if (b.seekT <= 0 || !b.tgt || b.tgt.dead || b.tgt.hidden) { b.seekT = 0.08; b.tgt = seekTarget(b); }
+      const best = b.tgt;
       if (best) {
         const dx = best.x + best.w / 2 - b.x, dy = best.y + best.h / 2 - b.y, d = Math.hypot(dx, dy) || 1, sp = Math.hypot(b.vx, b.vy);
         b.vx += (dx / d * sp - b.vx) * Math.min(1, 7 * dt);
@@ -358,11 +383,15 @@ export function updateProjs(dt) {
       }
     }
     b.vy += b.g * dt;
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-    if (b.trail && Math.random() < 0.8) part({ x: b.x, y: b.y, vx: rand(-20, 20), vy: rand(-20, 20), life: 0.3, size: b.r * 0.7, color: Array.isArray(b.trail) ? pick(b.trail) : b.trail, add: true });
     let dead = b.life <= 0;
-    if (!dead && !b.ghost && isSolid(tileAt(Math.floor(b.x / T), Math.floor(b.y / T)))) dead = true;
+    // move in short steps, so a fast shot stops at a wall instead of skipping over its corner
+    const mx = b.vx * dt, my = b.vy * dt, steps = b.ghost ? 1 : Math.max(1, Math.ceil(Math.hypot(mx, my) / 12));
+    for (let s = 0; s < steps; s++) {
+      b.x += mx / steps;
+      b.y += my / steps;
+      if (!b.ghost && isSolid(tileAt(Math.floor(b.x / T), Math.floor(b.y / T)))) { dead = true; break; }
+    }
+    if (b.trail && Math.random() < 0.8) part({ x: b.x, y: b.y, vx: rand(-20, 20), vy: rand(-20, 20), life: 0.3, size: b.r * 0.7, color: Array.isArray(b.trail) ? pick(b.trail) : b.trail, add: true });
     if (!dead) {
       if (b.team === 'enemy') {
         if (!p.dead && Math.abs(p.x + p.w / 2 - b.x) < p.w / 2 + b.r - 3 && Math.abs(p.y + p.h / 2 - b.y) < p.h / 2 + b.r - 3) {
