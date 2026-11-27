@@ -242,9 +242,21 @@ export function initDev() {
     for (const el of document.querySelectorAll('#devcon, .dev-only')) el.remove();
     return;
   }
+  // the backtick key, however this keyboard reports it (on some layouts it is a dead key, or has no
+  // code at all), or F2 for keyboards without one
+  const isDevKey = e => e.code === 'Backquote' || e.key === '`' || e.key === '¬' || e.code === 'F2' || e.key === 'F2';
   addEventListener('keydown', e => {
-    if (e.code === 'Backquote') { e.preventDefault(); e.stopImmediatePropagation(); toggleDev(); }
+    if (isDevKey(e)) { e.preventDefault(); e.stopImmediatePropagation(); toggleDev(); }
   }, true);
+  // and a small button, for when no key will do
+  const btn = document.createElement('button');
+  btn.id = 'devbtn';
+  btn.type = 'button';
+  btn.textContent = 'Console';
+  btn.title = 'Developer console (` or F2)';
+  for (const ev of ['pointerdown', 'mousedown', 'touchstart']) btn.addEventListener(ev, e => e.stopPropagation(), { passive: true });
+  btn.addEventListener('click', e => { e.stopPropagation(); toggleDev(); });
+  document.body.appendChild(btn);
   const input = $('devin');
   input.addEventListener('keydown', e => {
     e.stopPropagation();
