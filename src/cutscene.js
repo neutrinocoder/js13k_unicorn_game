@@ -25,7 +25,7 @@ export function playCutscene(name, onDone) {
 
 export function cutsceneKey(code) {
   if (!cs) return;
-  if (code === 'Escape') finish();
+  if (code === 'Escape' || code === 'Enter') finish();
   else if (code === 'Space' || code === 'Enter' || code === 'KeyE' || code === 'ArrowRight') next();
 }
 
@@ -78,7 +78,7 @@ export function drawCutscene(ctx, dt) {
   ctx.font = '600 13px Nunito, sans-serif';
   ctx.textAlign = 'right';
   ctx.fillStyle = 'rgba(255,255,255,.55)';
-  ctx.fillText('Space or click: next   ·   Esc: skip', W - 18, H - 16);
+  ctx.fillText('Space or click: next   ·   Enter: skip', W - 18, H - 16);
   if (cs.t >= P.dur && !P.hold) next();
 }
 

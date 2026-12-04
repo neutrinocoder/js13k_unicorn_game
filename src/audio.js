@@ -12,14 +12,21 @@ const mtof = n => 440 * Math.pow(2, (n - 69) / 12);
 let hushed = false;
 export function setMuted(m) {
   muted = m;
-  if (master) master.gain.setTargetAtTime(m || hushed ? 0 : 0.9, ac.currentTime, 0.05);
+  if (master) master.gain.setTargetAtTime(m || hushed || siteMuted ? 0 : 0.9, ac.currentTime, 0.05);
   try { localStorage.setItem('ua.muted', m ? '1' : '0'); } catch (e) {}
 }
 
 // Silence everything for a while (an advert is playing), without changing the player's own setting.
 export function hush(on) {
   hushed = on;
-  if (master) master.gain.setTargetAtTime(on || muted ? 0 : 0.9, ac.currentTime, 0.05);
+  if (master) master.gain.setTargetAtTime(on || muted || siteMuted ? 0 : 0.9, ac.currentTime, 0.05);
+}
+
+// The site's own sound setting (CrazyGames). While it says mute, nothing in the game unmutes.
+let siteMuted = false;
+export function setSiteMuted(on) {
+  siteMuted = on;
+  if (master) master.gain.setTargetAtTime(on || muted || hushed ? 0 : 0.9, ac.currentTime, 0.05);
 }
 
 // How hard the music should play: 0 when all is calm, 1 in the thick of a fight.
@@ -31,7 +38,7 @@ export function initAudio() {
   if (!AC) return;
   ac = new AC();
   master = ac.createGain();
-  master.gain.value = muted || hushed ? 0 : 0.9;
+  master.gain.value = muted || hushed || siteMuted ? 0 : 0.9;
   const comp = ac.createDynamicsCompressor();
   comp.threshold.value = -14;
   comp.ratio.value = 4;

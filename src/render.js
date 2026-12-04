@@ -18,6 +18,8 @@ import { hash2, hexToRgb, rand, mix, rgba, shade, RAINBOW, clamp, TAU, pick } fr
 import { drawParts, drawFloaters } from './fx.js';
 import { drawProjs, drawPickups, heartPath, starPath } from './combat.js';
 import { drawAngel, drawBubbles, hornTip } from './player.js';
+import { drawTutorial } from './tutorial.js';
+import { keyName } from './input.js';
 import { drawEnemy } from './enemies.js';
 import { drawBoss, drawBossBar, drawGates } from './bosses.js';
 import { stats, worn, ARMOURS, armourKnown } from './items.js';
@@ -87,9 +89,29 @@ export function render(ctx) {
   if (G.boss && !G.boss.dead) lights.push({ x: G.boss.x + G.boss.w / 2, y: G.boss.y + G.boss.h / 2, r: 420, c: G.boss.accent, a: 0.6 });
   const p = G.player;
   if (p && !p.dead) {
+    // during the opening fall the angel is drawn high above where it will land, at the head of
+    // a streak of shadow-fire
+    const fk = G.intro ? Math.min(1, G.intro.t / 1.5) : 1, oy = -900 * (1 - fk * fk);
+    if (G.intro) {
+      const x = p.x + p.w / 2, y = p.y + p.h / 2 + oy, g = ctx.createLinearGradient(x, y - 420, x, y);
+      g.addColorStop(0, 'rgba(107,60,255,0)');
+      g.addColorStop(0.7, 'rgba(150,100,255,.35)');
+      g.addColorStop(1, 'rgba(255,230,180,.9)');
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(x - 3, y - 420); ctx.lineTo(x + 3, y - 420); ctx.lineTo(x + 16, y); ctx.lineTo(x - 16, y);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.translate(0, oy);
     drawAngel(ctx, p, G.t);
+    ctx.restore();
+    drawTutorial(ctx);
     const S = stats();
-    lights.push({ x: p.x + p.w / 2, y: p.y + p.h / 2 - 10, r: S.light, c: '#fff4d0', a: 1 });
+    lights.push({ x: p.x + p.w / 2, y: p.y + p.h / 2 - 10 + oy, r: S.light, c: '#fff4d0', a: 1 });
     const h = hornTip(p);
     lights.push({ x: h.x, y: h.y, r: 90, c: '#ffe9a0', a: 0.6 });
   }
@@ -1049,7 +1071,7 @@ function drawPrompt(ctx) {
   ctx.fill();
   ctx.fillStyle = '#1a1020';
   ctx.textAlign = 'center';
-  ctx.fillText(G.touch ? '☝' : 'E', n.x - w / 2 + 16, y + 1);
+  ctx.fillText(G.touch ? '☝' : keyName('KeyE'), n.x - w / 2 + 16, y + 1);
   ctx.fillStyle = '#fff';
   ctx.textAlign = 'left';
   ctx.fillText(text, n.x - w / 2 + 32, y + 1);
@@ -1202,9 +1224,9 @@ function drawHUD(ctx) {
   });
   ctx.font = '700 11px Nunito, sans-serif';
   ctx.textAlign = 'left';
-  if (!G.touch) hudTextSmall(ctx, 'R — weapons', 26, by + 66, 'rgba(255,255,255,.55)');
+  if (!G.touch) hudTextSmall(ctx, `${keyName('KeyR')} — weapons`, 26, by + 66, 'rgba(255,255,255,.55)');
   // nothing in your hands yet: say how to fight and how to find a weapon
-  if (!hasWeapons()) { ctx.font = '800 13px Nunito, sans-serif'; hudTextSmall(ctx, G.touch ? 'Empty hands: attack to blast. Defeat a foe to find a weapon.' : 'Empty hands: click to blast. Defeat a foe to find a weapon.', 26, by - 12, '#ffe9b0'); }
+  if (!hasWeapons() && save.tut >= 3) { ctx.font = '800 13px Nunito, sans-serif'; hudTextSmall(ctx, G.touch ? 'Empty hands: attack to blast. Defeat a foe to find a weapon.' : 'Empty hands: click to blast. Defeat a foe to find a weapon.', 26, by - 12, '#ffe9b0'); }
   const NBOX = SLOTS + extra.length, beam = held.def.kind === 'beam';
   // bubble charge
   const bx = 24 + NBOX * 58 + 36, byc = by + 25, k = clamp(p.charge / S.bubbleT, 0, 1);
@@ -1359,7 +1381,7 @@ function drawMinimap(ctx) {
   const lv = levelAt(Math.round(ptx), Math.round(pty));
   fitText(ctx, B.name + '  ·  Danger ' + lv, mx, my + R + 18, '#f3e7ff');
   ctx.font = '700 11px Nunito, sans-serif';
-  if (!G.touch) hudTextSmall(ctx, 'M — map', mx, my + R + 50, 'rgba(255,255,255,.5)');
+  if (!G.touch) hudTextSmall(ctx, `${keyName('KeyM')} — map`, mx, my + R + 50, 'rgba(255,255,255,.5)');
 }
 
 // A centred label under the minimap, squeezed narrower if it would run off the edge of the screen.
@@ -1442,7 +1464,7 @@ export function drawMap(ctx) {
   ctx.font = '900 30px "Cinzel Decorative", Cinzel, serif';
   hudTextSmall(ctx, BIOMES[BIOME_LIST[G.biome]].heaven ? 'Map of Olympus' : 'Map of the Underworld', W / 2, 46, '#f3e7ff');
   ctx.font = '700 14px Nunito, sans-serif';
-  hudTextSmall(ctx, 'Drag to pan · Wheel to zoom · Click a shrine to travel · M or Esc to close', W / 2, H - 24, 'rgba(255,255,255,.7)');
+  hudTextSmall(ctx, `Drag to pan · Wheel to zoom · Click a shrine to travel · ${keyName('KeyM')} to close`, W / 2, H - 24, 'rgba(255,255,255,.7)');
 }
 
 export function shrinePos(id) {

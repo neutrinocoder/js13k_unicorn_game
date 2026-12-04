@@ -4,6 +4,29 @@ export const keys = Object.create(null);
 export const pressed = Object.create(null);
 export const mouse = { x: 0, y: 0, down: false, pressed: false, rdown: false, rpressed: false, wheel: 0, inside: false, used: false };
 
+// What a key is called on this keyboard: on a French AZERTY keyboard the key where W sits on an
+// English one says Z, and so on. Keys are read by position (KeyboardEvent.code), so the controls
+// always fall under the same fingers; only the names shown change. Where the browser can't say,
+// the English name is used.
+const layout = Object.create(null);
+// settles once the names are known (or known to be unknowable)
+export const layoutReady = new Promise(done => {
+  try {
+    if (!navigator.keyboard || !navigator.keyboard.getLayoutMap) { done(); return; }
+    navigator.keyboard.getLayoutMap().then(m => {
+      m.forEach((v, k) => { if (/^Key[A-Z]$/.test(k) && v && /^[a-z]$/i.test(v)) layout[k] = v.toUpperCase(); });
+      done();
+    }, done);
+  } catch (e) { done(); }
+});
+const NAMES = { Space: 'Space', ShiftLeft: 'Shift', ShiftRight: 'Shift', Escape: 'Esc', Enter: 'Enter', Tab: 'Tab', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Backquote: '`' };
+export function keyName(code) {
+  if (layout[code]) return layout[code];
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit\d$/.test(code)) return code.slice(5);
+  return NAMES[code] || code;
+}
+
 const PREVENT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
 
 export function initInput(canvas, onKey) {

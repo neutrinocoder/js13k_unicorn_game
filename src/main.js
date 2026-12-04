@@ -2,11 +2,12 @@
 import { G, SAVE_KEY, newSave } from './state.js';
 import { T, CS, CPX, getChunk, biomeAt, BIOMES, BIOME_LIST, SITES, LANDMARKS, GODS, WARDENS, GOD_ORDER, ZS, OLY, sealOf } from './world.js';
 import { playCutscene, cutsceneKey, drawCutscene } from './cutscene.js';
-import { initInput, endFrame, tapped, held, mouse, keys, swallow } from './input.js';
-import { initAudio, sfx, setTheme, setMuted, muted, setHeat, hush } from './audio.js';
-import { hostInit, hostLoaded, hostPlaying, adBreak, inAdBreak } from './host.js';
+import { initInput, endFrame, tapped, held, mouse, keys, swallow, keyName, layoutReady } from './input.js';
+import { initAudio, sfx, setTheme, setMuted, muted, setHeat, hush, setSiteMuted } from './audio.js';
+import { hostInit, hostLoaded, hostPlaying, hostHappy, hostDevice, onHostMute, adBreak, inAdBreak, store, fetchStored } from './host.js';
 import { initTouch, updateTouch } from './touch.js';
-import { makePlayer, updatePlayer, updateBubbles } from './player.js';
+import { makePlayer, updatePlayer, updateBubbles, updateTail } from './player.js';
+import { updateTutorial, resetTutorial } from './tutorial.js';
 import { makeEnemy, updateEnemy } from './enemies.js';
 import { spawnBoss, updateBoss, updateGates } from './bosses.js';
 import { updateProjs, updatePickups, dropGems, dropWeapon, updateAfflictions } from './combat.js';
@@ -40,7 +41,8 @@ function resize() {
   canvas.style.width = G.W + 'px';
   canvas.style.height = G.H + 'px';
   G.scale = Math.max(G.H / 720, G.W / 1600);
-  G.hud = clamp(Math.min(G.W / 1100, G.H / 620), 0.5, 1);
+  // the HUD shrinks with the screen, but never so far that its words can't be read on a phone
+  G.hud = clamp(Math.min(G.W / 1100, G.H / 620), 0.88, 1);
 }
 addEventListener('resize', resize);
 resize();
@@ -54,7 +56,7 @@ G.bg = bgTarget(0);
 // ---------- Save / load ----------
 function loadSave() {
   try {
-    const s = JSON.parse(localStorage.getItem(SAVE_KEY));
+    const s = JSON.parse(fetchStored(SAVE_KEY));
     if (s && s.v === 1) {
       const base = newSave();
       const out = { ...base, ...s, up: { ...base.up, ...s.up }, stats: { ...base.stats, ...s.stats } };
@@ -77,7 +79,7 @@ function loadSave() {
 export function saveGame() {
   if (!G.save || !G.player) return;
   G.save.hp = Math.max(1, G.player.hp);
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(G.save)); } catch (e) {}
+  try { store(SAVE_KEY, JSON.stringify(G.save)); } catch (e) {}
 }
 
 function resetWorld() {
@@ -108,6 +110,8 @@ function startGame(save) {
   G.biome = biomeAt(Math.floor(G.player.x / T), Math.floor(G.player.y / T));
   G.bg = bgTarget(G.biome);
   G.scene = 'play';
+  G.intro = null;
+  resetTutorial();
   G.fade = 1;
   setTheme(BIOME_LIST[G.biome]);
   hide('title');
@@ -394,6 +398,7 @@ function rewardCard(id, then) {
 
 export function onBossDefeated(b) {
   const s = G.save;
+  hostHappy();
   s.bosses[b.id] = 1;
   setTheme(BIOME_LIST[G.biome]);
   if (b.id === 'hades') {
@@ -452,10 +457,47 @@ export function onBossDefeated(b) {
 // ---------- Update ----------
 let spawnT = 0, exploreT = 0, saveT = 0, ambT = 0, lastBiome = -1, lastBiomeT = 0, heatT = 0;
 
+// ---------- The fall ----------
+// A new journey opens in play, not on a menu: a streak of shadow-fire drops out of the dark and
+// the angel lands where the journey begins. It lasts FALL seconds; any key or tap lands at once.
+const FALL = 1.5;
+function beginFall() {
+  G.intro = { t: 0 };
+  G.player.ground = false;
+}
+function fallUpdate(dt) {
+  const p = G.player, I = G.intro;
+  I.t += dt;
+  p.vy = 1400;
+  p.ground = false;
+  updateTail(p, dt);
+  const k = clamp(I.t / FALL, 0, 1), oy = -900 * (1 - k * k), x = p.x + p.w / 2, y = p.y + p.h / 2 + oy;
+  // the camera rides down with the angel and arrives where it lands
+  G.cam.x = x - G.W / G.scale / 2;
+  G.cam.y = y - G.H / G.scale / 2 - 40 * (1 - k);
+  for (let i = 0; i < 3; i++) part({ x: x + rand(-10, 10), y: y - rand(0, 40), vx: rand(-40, 40), vy: rand(-140, -40), life: rand(0.3, 0.7), size: rand(2, 5), color: pick(['#b78cff', '#6b3cff', '#2a1050', '#ffd27a']), add: true });
+  updateFx(dt);
+  if (I.t >= FALL) land();
+}
+function land() {
+  const p = G.player, x = p.x + p.w / 2, y = p.y + p.h;
+  G.intro = null;
+  p.vy = 0;
+  shake(14);
+  G.flash = 0.25;
+  sfx('boom');
+  ring(x, y - 10, 120, '#b78cff', 0.5, 6);
+  burst(x, y - 4, 30, ['#b78cff', '#6b3cff', '#ffd27a', '#ffffff'], 380, { add: true });
+  burst(x, y - 2, 18, ['#5a4a6e', '#3a2f48'], 260, { shape: 'sq', g: 900 });
+  announce('Angel Ascent', 'Cast out of heaven. Fight your way back.', 3);
+}
+
 function update(dt) {
+  if (G.intro) { fallUpdate(dt); return; }
   const p = G.player;
   G.save.stats.time += dt;
   updatePlayer(dt);
+  updateTutorial(dt);
   for (const e of G.enemies) if (!e.dead) updateEnemy(e, dt);
   G.enemies = G.enemies.filter(e => !e.dead);
   updateBoss(dt);
@@ -645,25 +687,39 @@ function watchSpeed(ms) {
   if (speed.avg > 22 && fine > 0.45) { speed.before = speed.avg; speed.tried = true; fine *= 0.8; resize(); }
 }
 
-let last = null;
+let last = null, acc = 0;
+// The game moves in fixed steps of 1/60 s, however fast the screen refreshes: on a 144 Hz or
+// 165 Hz monitor it is drawn more often but plays exactly as it does at 60 Hz (jumps, knockback,
+// spawns, everything). A slow frame runs up to four steps to catch up, then lets the rest go.
+const STEP = 1 / 60;
 function frame(now) {
   requestAnimationFrame(frame);
   // Time only between animation frames, and never negative.
   if (last === null) last = now;
   watchSpeed(now - last);
-  const dt = clamp((now - last) / 1000, 0, 0.033);
+  const real = clamp((now - last) / 1000, 0, 0.25);
   last = now;
-  let frozen = false;
-  try { frozen = step(dt); } catch (e) { console.error(e && e.stack ? e.stack : e); }
   updateTouch();
+  acc += real;
+  let n = 0;
+  while (acc >= STEP && n < 4) {
+    acc -= STEP;
+    n++;
+    let frozen = false;
+    try { frozen = tick(STEP); } catch (e) { console.error(e && e.stack ? e.stack : e); }
+    // During a hit freeze-frame, keep this step's presses so they act once play resumes.
+    if (!frozen) endFrame();
+  }
+  if (n === 4) acc = 0;
+  try { draw(real); } catch (e) { console.error(e && e.stack ? e.stack : e); }
   // the host hears "playing" from the player's first input in play until play is interrupted
-  if (G.scene !== 'play' || !G.player || G.player.dead) acted = false;
-  hostPlaying(acted);
-  // During a hit freeze-frame, keep this frame's presses so they act once play resumes.
-  if (!frozen) endFrame();
+  const playable = G.scene === 'play' && !!G.player && !G.player.dead && !G.intro;
+  if (!playable) acted = false;
+  hostPlaying(playable, acted);
 }
 
-function step(dt) {
+// One fixed step of the game. Returns true during a hit freeze-frame.
+function tick(dt) {
   if (!G.save) G.save = newSave();
   G.t += dt;
   G.cam.shake = Math.max(0, G.cam.shake - dt * 40);
@@ -680,14 +736,18 @@ function step(dt) {
   } else if (G.scene === 'dead' || G.scene === 'ending') {
     updateFx(dt);
   }
+  return frozen;
+}
 
+// Draw what the steps left behind. Cutscenes run on screen time, so they keep their own clock.
+function draw(real) {
+  if (!G.save) G.save = newSave();
   ctx.setTransform(G.dpr, 0, 0, G.dpr, 0, 0);
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
-  if (G.scene === 'cutscene') { drawCutscene(ctx, dt); return false; }
+  if (G.scene === 'cutscene') { drawCutscene(ctx, Math.min(real, 0.05)); return; }
   render(ctx);
   if (G.scene === 'map') drawMap(ctx);
-  return frozen;
 }
 
 // A slow drift over Limbo Market behind the title screen.
@@ -723,6 +783,7 @@ function handleKey(code) {
   switch (G.scene) {
     case 'cutscene': cutsceneKey(code); break;
     case 'play':
+      if (G.intro) { G.intro.t = Math.max(G.intro.t, FALL - 0.12); break; }
       if (code === 'Escape' || code === 'KeyP') pause();
       else if (code === 'KeyM' || code === 'Tab') openMap();
       else if (code === 'KeyR' && !G.player.dead) openArsenal(saveGame);
@@ -800,9 +861,23 @@ canvas.addEventListener('wheel', e => {
 $('dialog').addEventListener('click', () => advanceDialog());
 $('shop').querySelector('[data-close]').onclick = () => closeShop();
 $('arsenal').querySelector('[data-close]').onclick = () => closeArsenal();
+// A new journey: straight into play, with the fall. The first one on a new device starts by
+// itself, with no menu, no advert and no click; one started later from the title may be preceded
+// by an advert, as returning to play always may.
+function newJourney(first) {
+  const go = () => {
+    hide('title');
+    G.player = null;
+    startGame(newSave());
+    G.announce.t = 0;
+    beginFall();
+  };
+  if (first) go(); else adBreak(hush, go);
+}
 let confirmNew = 0;
 $('btn-new').onclick = () => {
   initAudio();
+  if (inAdBreak()) return;
   if (loadSave() && performance.now() - confirmNew > 3000) {
     confirmNew = performance.now();
     $('btn-new').textContent = 'Click again to overwrite your save';
@@ -810,20 +885,18 @@ $('btn-new').onclick = () => {
     return;
   }
   sfx('ui');
+  newJourney(false);
+};
+// The story of the fall, told in full, for anyone who wants it. Back to the title afterwards.
+$('btn-story').onclick = () => {
+  initAudio();
+  sfx('ui');
   hide('title');
   playCutscene('prelude', () => {
-    $('story-text').innerHTML = 'You were the brightest of the angels of Olympus, so bright that Zeus himself grew afraid of you. He cast you out of the heavens, and you fell all the way into the underworld. The fall burnt your wings black and put out the light of your halo. Now it burns with shadow-fire.<br><br>Hades has sealed the way out. The circles of Hell stretch in every direction: storms to the east, endless rain to the west, burning tombs above and frozen ice below.<br><br>Find the four Seals. Defeat Hades. Then climb back to Olympus and make the gods answer for what they did.<br><br><i>“Through me the way into the suffering city.”</i> — Dante, <i>Inferno</i>';
-    show('story');
-    G.scene = 'story';
+    G.scene = 'title';
     setTheme('title');
-  });
-};
-$('btn-story').onclick = () => {
-  if (inAdBreak()) return;
-  adBreak(hush, () => {
-    hide('story');
-    G.player = null;
-    startGame(newSave());
+    refreshTitle();
+    show('title');
   });
 };
 $('btn-continue').onclick = () => {
@@ -875,10 +948,21 @@ function refreshTitle() {
 initInput(canvas, onKey);
 initTouch({ onKey, label: () => (G.scene === 'play' && G.near && interactLabel(G.near)) || '', bombs: () => !!G.save && stats().hasBombs });
 initDev();
+onHostMute(setSiteMuted);
 // leaving the tab or putting the phone down pauses the game
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.scene === 'play' && G.player && !G.player.dead) pause(); });
 refreshTitle();
-document.addEventListener('pointerdown', () => initAudio(), { once: true });
+// Sound can only start, or restart after the phone has put it to sleep, inside a tap, click or key.
+for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) document.addEventListener(ev, () => initAudio(), { passive: true });
+// clicking away from the game (to another tab, window or part of the page) pauses it too
+addEventListener('blur', () => { if (G.scene === 'play' && G.player && !G.player.dead && !G.intro) pause(); });
+// Key names on the screen follow this keyboard: Q and Z on a French one where an English one
+// has A and W. Single capital letters in the controls list and the menu footers are renamed.
+layoutReady.then(() => {
+  document.querySelectorAll('#controls .for-keys kbd, #shop footer, #arsenal footer').forEach(el => {
+    el.textContent = el.textContent.replace(/\b([A-Z])\b/g, (m, L) => keyName('Key' + L));
+  });
+});
 setTheme('title');
 requestAnimationFrame(frame);
 addEventListener('beforeunload', saveGame);
@@ -886,4 +970,18 @@ window.__gameReady = 1;
 // Tell the host the game is ready once its own code and its fonts are in.
 const FONTS = ['900 20px "Cinzel Decorative"', '700 20px "Cinzel Decorative"', '700 16px Cinzel', '500 16px Cinzel', '400 16px Nunito', '800 16px Nunito', '900 16px Nunito'];
 const fonts = document.fonts && document.fonts.load ? Promise.all(FONTS.map(f => document.fonts.load(f).catch(() => {}))) : Promise.resolve();
-Promise.all([hostInit(), fonts]).then(hostLoaded, hostLoaded);
+// Someone new goes straight into play; someone with a journey under way gets the title, with
+// Continue first.
+// The title stays hidden until the host is up: on CrazyGames the save lives on the site, so
+// whether this is someone new can only be known then.
+hide('title');
+const boot = () => {
+  hostLoaded();
+  // a phone or tablet, by the host's own reckoning, gets the touch controls from the start
+  if (/^(mobile|tablet)$/.test(hostDevice() || '')) G.touch = true;
+  if (G.scene !== 'title') return;
+  if (!loadSave()) { newJourney(true); return; }
+  refreshTitle();
+  show('title');
+};
+Promise.all([hostInit(), fonts]).then(boot, boot);
